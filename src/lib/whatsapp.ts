@@ -26,7 +26,7 @@ export function buildWhatsAppMessage(details: WhatsAppOrderDetails): string {
   const harga = formatOrderPrice(details.price);
 
   return [
-    "Halo KraiStore! 👋",
+    "Halo KraiStore!",
     "",
     "Saya ingin melakukan pemesanan item dengan detail berikut:",
     "",
