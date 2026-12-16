@@ -60,20 +60,51 @@ export async function POST(request: NextRequest) {
 
   try {
     const supabase = getSupabase();
-    const upload = await supabase.storage
+    let upload = await supabase.storage
       .from(STORAGE_BUCKET)
       .upload(path, buffer, {
         contentType: file.type,
         cacheControl: "31536000",
         upsert: false,
       });
+
+    if (upload.error && upload.error.message.includes("Bucket not found")) {
+      // Buat bucket publik otomatis bila schema.sql belum sempat membuatnya.
+      const created = await supabase.storage.createBucket(STORAGE_BUCKET, {
+        public: true,
+      });
+      if (created.error && !created.error.message.includes("already exists")) {
+        console.error("Gagal membuat bucket storage:", created.error);
+      } else {
+        upload = await supabase.storage
+          .from(STORAGE_BUCKET)
+          .upload(path, buffer, {
+            contentType: file.type,
+            cacheControl: "31536000",
+            upsert: false,
+          });
+      }
+    }
+
     if (upload.error) {
+      console.error("Storage menolak unggahan:", upload.error);
+      const detail = upload.error.message;
+      if (detail.includes("Bucket not found")) {
+        return NextResponse.json(
+          {
+            error: `Bucket storage "${STORAGE_BUCKET}" belum ada dan gagal dibuat otomatis. Buat bucket publik dengan nama itu di Supabase. (${detail})`,
+          },
+          { status: 500 },
+        );
+      }
+      const hint = /row-level security|not authorized|invalid|jwt|api key|unauthorized/i.test(
+        detail,
+      )
+        ? " Periksa SUPABASE_SERVICE_ROLE_KEY di Vercel: harus service_role key, bukan anon/publishable key."
+        : "";
       return NextResponse.json(
         {
-          error:
-            upload.error.message.includes("Bucket not found")
-              ? `Bucket storage "${STORAGE_BUCKET}" belum ada. Buat bucket publik dengan nama itu di Supabase.`
-              : "Gambar gagal diunggah ke Supabase Storage.",
+          error: `Gambar gagal diunggah ke Supabase Storage. Detail: ${detail}.${hint}`,
         },
         { status: 500 },
       );
