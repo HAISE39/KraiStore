@@ -27,6 +27,16 @@ import type {
 } from "./types";
 
 type MutationResult<T> = { ok: true; data: T } | { ok: false; error: string };
+type PushResult = { ok: true } | { ok: false; retryable: boolean };
+
+const SAVE_DEBOUNCE_MS = 400;
+// Jeda simpan ulang otomatis saat database atau jaringan gagal: 1, 2, 4, 8, lalu 15 detik.
+const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000];
+
+/** Error yang mungkin pulih dengan mencoba lagi (jaringan, server sibuk, gangguan sementara). */
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 429 || (status >= 500 && status !== 503);
+}
 
 interface StoreContextValue extends StoreData {
   ready: boolean;
@@ -55,15 +65,31 @@ function uniqueSlug(base: string, existing: string[], fallback: string, ignore?:
   return `${cleanBase}-${suffix}`;
 }
 
-function readStoredData(): StoreData {
-  const seed = createSeedData();
-  if (typeof window === "undefined") return seed;
+function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+function sameData(left: StoreData, right: StoreData): boolean {
+  return stableStringify(left) === stableStringify(right);
+}
+
+/** Membaca data lama dari localStorage untuk dipindahkan ke database. */
+function readLegacyData(): StoreData | null {
+  if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return seed;
+    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoreData> | null;
     if (!parsed || !Array.isArray(parsed.categories) || !Array.isArray(parsed.products)) {
-      return seed;
+      return null;
     }
     const categories = parsed.categories.filter(
       (category): category is Category =>
@@ -115,42 +141,222 @@ function readStoredData(): StoreData {
       ),
     };
   } catch {
-    return seed;
+    return null;
   }
+}
+
+async function uploadLegacyImage(value: string): Promise<string | null> {
+  if (!value.startsWith("data:")) return value;
+  try {
+    const blob = await (await fetch(value)).blob();
+    const form = new FormData();
+    form.append("file", blob, `migrasi-${Date.now()}.webp`);
+    const response = await fetch("/api/admin/upload", { method: "POST", body: form });
+    if (!response.ok) return null;
+    const payload = (await response.json()) as { url?: unknown };
+    return typeof payload.url === "string" ? payload.url : null;
+  } catch {
+    return null;
+  }
+}
+
+async function migrateLegacyData(data: StoreData): Promise<StoreData | null> {
+  const settings = { ...data.settings };
+  if (settings.logoUrl.startsWith("data:")) {
+    const url = await uploadLegacyImage(settings.logoUrl);
+    if (!url) return null;
+    settings.logoUrl = url;
+  }
+
+  const products: Product[] = [];
+  for (const product of data.products) {
+    const mainImage = await uploadLegacyImage(product.mainImage);
+    if (!mainImage) return null;
+    const previewImages: string[] = [];
+    for (const image of product.previewImages) {
+      const url = await uploadLegacyImage(image);
+      if (!url) return null;
+      previewImages.push(url);
+    }
+    products.push({ ...product, mainImage, previewImages });
+  }
+
+  return { ...data, settings, products };
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<StoreData>(() => createSeedData());
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
-  const readyRef = useRef(false);
+  const dirtyRef = useRef(false);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savingRef = useRef(false);
+  const pendingRef = useRef(false);
+  const retryCountRef = useRef(0);
+  // Bila data awal gagal dimuat, simpan diblokir agar data lama di database tidak tertimpa.
+  const blockedRef = useRef(false);
+  const mountedRef = useRef(true);
 
-  useEffect(() => {
-    setData(readStoredData());
-    readyRef.current = true;
-    setReady(true);
-  }, []);
+  // Setiap perubahan ditandai agar dapat disimpan ke database.
+  function commit(updater: (current: StoreData) => StoreData) {
+    dirtyRef.current = true;
+    setData(updater);
+  }
 
-  useEffect(() => {
-    if (!ready) return;
+  async function pushStoreData(next: StoreData): Promise<PushResult> {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-      setStorageError(null);
-    } catch {
+      const response = await fetch("/api/admin/store", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(next),
+      });
+      if (response.ok) {
+        setStorageError(null);
+        return { ok: true };
+      }
+      const payload = (await response.json().catch(() => null)) as {
+        error?: unknown;
+      } | null;
       setStorageError(
-        "Penyimpanan browser penuh. Hapus beberapa gambar atau produk agar perubahan dapat disimpan.",
+        response.status === 401
+          ? "Sesi admin berakhir. Login ulang agar perubahan dapat disimpan."
+          : typeof payload?.error === "string"
+            ? payload.error
+            : "Perubahan gagal disimpan ke server.",
       );
+      return { ok: false, retryable: isRetryableStatus(response.status) };
+    } catch {
+      setStorageError("Perubahan gagal disimpan. Periksa koneksi internet Anda.");
+      return { ok: false, retryable: true };
     }
-  }, [data, ready]);
+  }
+
+  function clearSaveTimer() {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }
+
+  function scheduleSave(delay: number) {
+    if (blockedRef.current) return;
+    clearSaveTimer();
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      dirtyRef.current = false;
+      void runSave();
+    }, delay);
+  }
+
+  async function runSave() {
+    if (blockedRef.current) return;
+    if (savingRef.current) {
+      // Ada perubahan baru saat penyimpanan berjalan; simpan lagi setelah selesai.
+      pendingRef.current = true;
+      return;
+    }
+    savingRef.current = true;
+    const snapshot = dataRef.current;
+    const result = await pushStoreData(snapshot);
+    savingRef.current = false;
+    if (!mountedRef.current) return;
+
+    if (result.ok) {
+      retryCountRef.current = 0;
+      if (pendingRef.current) {
+        pendingRef.current = false;
+        scheduleSave(SAVE_DEBOUNCE_MS);
+      }
+      return;
+    }
+
+    pendingRef.current = false;
+    if (!result.retryable) return;
+
+    const delay = RETRY_DELAYS_MS[Math.min(retryCountRef.current, RETRY_DELAYS_MS.length - 1)];
+    retryCountRef.current += 1;
+    const seconds = Math.round(delay / 1000);
+    setStorageError((current) =>
+      current ? `${current} Mencoba simpan ulang otomatis dalam ${seconds} detik.` : current,
+    );
+    scheduleSave(delay);
+  }
 
   useEffect(() => {
-    function handleStorage(event: StorageEvent) {
-      if (event.key !== STORAGE_KEY || !readyRef.current) return;
-      setData(readStoredData());
+    let cancelled = false;
+
+    async function load() {
+      let server: StoreData | null = null;
+      try {
+        const response = await fetch("/api/store", { cache: "no-store" });
+        if (response.ok) {
+          server = (await response.json()) as StoreData;
+        } else {
+          blockedRef.current = true;
+          const payload = (await response.json().catch(() => null)) as {
+            error?: unknown;
+          } | null;
+          setStorageError(
+            (typeof payload?.error === "string"
+              ? payload.error
+              : "Data toko tidak dapat dimuat dari server.") +
+              " Muat ulang halaman untuk mencoba lagi.",
+          );
+        }
+      } catch {
+        blockedRef.current = true;
+        setStorageError(
+          "Data toko tidak dapat dimuat dari server. Periksa koneksi internet Anda lalu muat ulang halaman.",
+        );
+      }
+
+      const seed = createSeedData();
+      const legacy = readLegacyData();
+
+      // Pindahkan data lama di browser ke database sekali saja.
+      if (server && legacy && !sameData(legacy, seed) && sameData(server, seed)) {
+        const migrated = await migrateLegacyData(legacy);
+        if (migrated && (await pushStoreData(migrated)).ok) {
+          server = migrated;
+          try {
+            window.localStorage.removeItem(STORAGE_KEY);
+          } catch {
+            // Abaikan: data sudah tersimpan di database.
+          }
+        }
+      }
+
+      if (cancelled) return;
+      setData(server ?? seed);
+      setReady(true);
     }
-    window.addEventListener("storage", handleStorage);
-    return () => window.removeEventListener("storage", handleStorage);
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Hentikan timer simpan saat provider dilepas.
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearSaveTimer();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Simpan perubahan ke database dengan jeda singkat agar tidak menulis berulang.
+  useEffect(() => {
+    if (!ready || !dirtyRef.current) return;
+    scheduleSave(SAVE_DEBOUNCE_MS);
+    return clearSaveTimer;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, ready]);
 
   useEffect(() => {
     document.documentElement.style.setProperty(
@@ -180,7 +386,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             existing.slug,
           ),
         };
-        setData((current) => ({
+        commit((current) => ({
           ...current,
           categories: current.categories.map((category) =>
             category.id === id ? updated : category,
@@ -202,7 +408,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         iconImage: input.iconImage || undefined,
         createdAt: Date.now(),
       };
-      setData((current) => ({ ...current, categories: [...current.categories, created] }));
+      commit((current) => ({ ...current, categories: [...current.categories, created] }));
       return { ok: true, data: created };
     };
 
@@ -219,7 +425,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           error: `Kategori masih dipakai oleh ${usedBy} produk. Pindahkan produk tersebut ke kategori lain terlebih dahulu.`,
         };
       }
-      setData((current) => ({
+      commit((current) => ({
         ...current,
         categories: current.categories.filter((item) => item.id !== id),
       }));
@@ -276,7 +482,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ),
           updatedAt: Date.now(),
         };
-        setData((current) => ({
+        commit((current) => ({
           ...current,
           products: current.products.map((product) =>
             product.id === id ? updated : product,
@@ -304,7 +510,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         createdAt: timestamp,
         updatedAt: timestamp,
       };
-      setData((current) => ({
+      commit((current) => ({
         ...current,
         products: [created, ...current.products],
         nextProductSequence: Math.max(current.nextProductSequence, assignedSequence + 1),
@@ -316,7 +522,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!data.products.some((product) => product.id === id)) {
         return { ok: false, error: "Produk tidak ditemukan." };
       }
-      setData((current) => ({
+      commit((current) => ({
         ...current,
         products: current.products.filter((product) => product.id !== id),
       }));
@@ -324,7 +530,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
 
     const setProductStatus = (id: string, status: ProductStatus) => {
-      setData((current) => ({
+      commit((current) => ({
         ...current,
         products: current.products.map((product) =>
           product.id === id ? { ...product, status, updatedAt: Date.now() } : product,
@@ -333,7 +539,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
 
     const updateSettings = (patch: Partial<StoreSettings>) => {
-      setData((current) => ({
+      commit((current) => ({
         ...current,
         settings: { ...current.settings, ...patch },
       }));
@@ -341,12 +547,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     const resetStore = () => {
       const fresh = createSeedData();
-      try {
-        window.localStorage.removeItem(STORAGE_KEY);
-      } catch {
-        // Abaikan: penulisan state berikutnya akan mencoba menyimpan ulang.
-      }
-      setData(fresh);
+      commit(() => fresh);
     };
 
     return {

@@ -38,7 +38,7 @@ const STEPS = [
 
 const NOTE_ITEMS = [
   "Katalog dan pengaturan toko dapat dikelola lewat admin panel.",
-  "Perubahan admin tersimpan di browser yang sama dan langsung terlihat di frontend.",
+  "Perubahan admin tersimpan di database dan langsung terlihat oleh semua pengunjung.",
   "Checkout, pembayaran, dan pengiriman otomatis belum termasuk pada tahap prototipe ini.",
 ];
 
@@ -171,8 +171,8 @@ export default function TentangPage() {
                 Jujur tentang tahap saat ini.
               </h2>
               <p className="mt-3 text-sm leading-relaxed text-white/50">
-                Kami tidak mengklaim data tersimpan permanen. Semua perubahan
-                katalog saat ini disimpan di penyimpanan lokal browser.
+                Perubahan katalog dan pengaturan toko disimpan di database
+                Supabase, sehingga semua pengunjung melihat data yang sama.
               </p>
             </div>
             <ul className="max-w-xl space-y-3">

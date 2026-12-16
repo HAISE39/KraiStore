@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { ImagePlus, LoaderCircle, RefreshCw, Trash2, UploadCloud } from "lucide-react";
 import { cn } from "@/lib/format";
-import { fileToOptimizedDataUrl } from "@/lib/images";
+import { fileToOptimizedDataUrl, uploadImageDataUrl } from "@/lib/images";
 
 interface ImagePickerProps {
   value: string;
@@ -50,7 +50,8 @@ export function ImagePicker({
     setError(null);
     try {
       const dataUrl = await fileToOptimizedDataUrl(file, { maxDimension, maxLength });
-      onChange(dataUrl);
+      const url = await uploadImageDataUrl(dataUrl);
+      onChange(url);
     } catch (caught) {
       reportError(caught instanceof Error ? caught.message : "Gagal memproses gambar.");
     } finally {

@@ -425,8 +425,8 @@ export function SettingsManager() {
               <ul className="mt-3.5 space-y-2.5 text-[11px] leading-relaxed text-white/45">
                 <li className="flex items-start gap-2">
                   <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-brand" />
-                  Data toko (kategori, produk, pengaturan) tersimpan di localStorage
-                  browser ini.
+                  Data toko (kategori, produk, pengaturan) tersimpan di database
+                  Supabase dan terlihat oleh semua pengunjung.
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-brand" />

@@ -15,7 +15,7 @@ Toko digital gaming premium dengan katalog berbasis kategori, halaman detail ber
 - Next.js 16 (App Router), React 19, TypeScript
 - Tailwind CSS 3, Lucide Icons
 - Autentikasi admin di server: password diperiksa di route API, sesi memakai cookie HttpOnly bertanda tangan HMAC-SHA256
-- Data prototipe disimpan di `localStorage` browser (`kraistore:store:v1`)
+- Data toko disimpan di Supabase: tabel Postgres untuk kategori, produk, dan pengaturan, serta Supabase Storage untuk gambar unggahan
 
 ## Instalasi
 
@@ -31,14 +31,23 @@ Toko digital gaming premium dengan katalog berbasis kategori, halaman detail ber
    | `ADMIN_PASSWORD` | Password admin untuk mode prototipe. |
    | `ADMIN_PASSWORD_HASH` | Opsional, format `scrypt:<salt>:<hash>`. Dipakai lebih dulu daripada `ADMIN_PASSWORD`. |
    | `ADMIN_SESSION_SECRET` | Secret acak minimal 16 karakter untuk menandatangani cookie sesi. |
+   | `NEXT_PUBLIC_SUPABASE_URL` | URL project Supabase. |
+   | `SUPABASE_SERVICE_ROLE_KEY` | Service role key Supabase. Hanya untuk server, jangan pakai awalan `NEXT_PUBLIC`. |
+   | `SUPABASE_STORAGE_BUCKET` | Opsional. Nama bucket gambar, default `kraistore`. |
 
-3. Pasang dependency dari lockfile:
+3. Siapkan database Supabase:
+
+   - Buat project di [supabase.com](https://supabase.com).
+   - Buka **SQL Editor**, tempel isi `supabase/schema.sql`, lalu **Run**. File ini membuat tabel, mengaktifkan RLS, dan membuat bucket publik `kraistore`.
+   - Buka **Project Settings > API** dan salin **Project URL** serta **service_role key** ke environment.
+
+4. Pasang dependency dari lockfile:
 
    ```bash
    npm ci
    ```
 
-4. Jalankan mode pengembangan:
+5. Jalankan mode pengembangan:
 
    ```bash
    npm run dev
@@ -46,7 +55,7 @@ Toko digital gaming premium dengan katalog berbasis kategori, halaman detail ber
 
    Buka `http://localhost:3000`.
 
-5. Untuk build produksi:
+6. Untuk build produksi:
 
    ```bash
    npm run build
@@ -71,7 +80,15 @@ Logika ID ada di `src/lib/product-id.ts`. Nomor urut berikutnya disimpan bersama
 
 ## Penyimpanan Data
 
-Tahap ini adalah prototipe: perubahan kategori, produk, gambar, dan pengaturan toko disimpan di `localStorage` browser. Data tidak tersimpan permanen di server dan hanya berlaku di browser yang sama. Untuk produksi, perlu database dan penyimpanan gambar (object storage).
+Semua perubahan dari admin panel disimpan ke Supabase dan terlihat oleh semua pengunjung:
+
+- `categories`, `products`, `store_settings`, `store_meta` — tabel Postgres. RLS aktif, jadi tabel hanya dapat diakses lewat route API server dengan service role key.
+- Bucket storage `kraistore` — gambar unggahan admin. Bucket bersifat publik agar gambar tampil di web.
+- `GET /api/store` — data toko untuk frontend.
+- `PUT /api/admin/store` — menyimpan data toko. Wajib login admin.
+- `POST /api/admin/upload` — mengunggah gambar. Wajib login admin.
+
+Saat pertama dibuka, data contoh bawaan ditampilkan sampai admin menyimpan perubahan pertama. Data lama di `localStorage` browser admin dipindahkan otomatis ke database sekali saat admin membuka halaman admin setelah update ini.
 
 ## Struktur Proyek
 

@@ -70,6 +70,34 @@ export async function fileToOptimizedDataUrl(
   return dataUrl;
 }
 
+/**
+ * Mengunggah gambar hasil kompres ke Supabase Storage melalui route admin.
+ * Bila nilai sudah berupa URL, nilai itu dikembalikan apa adanya.
+ */
+export async function uploadImageDataUrl(dataUrl: string): Promise<string> {
+  if (!dataUrl.startsWith("data:")) return dataUrl;
+
+  const blob = await (await fetch(dataUrl)).blob();
+  const form = new FormData();
+  form.append("file", blob, `produk-${Date.now()}.webp`);
+
+  const response = await fetch("/api/admin/upload", { method: "POST", body: form });
+  const payload = (await response.json().catch(() => null)) as {
+    url?: unknown;
+    error?: unknown;
+  } | null;
+  const url = typeof payload?.url === "string" ? payload.url : null;
+
+  if (!response.ok || !url) {
+    throw new Error(
+      typeof payload?.error === "string"
+        ? payload.error
+        : "Gagal mengunggah gambar ke server.",
+    );
+  }
+  return url;
+}
+
 function loadImageElement(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);

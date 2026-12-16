@@ -21,7 +21,7 @@ import { ImagePicker } from "@/components/admin/ImagePicker";
 import { Toast, type NoticeState } from "@/components/admin/Toast";
 import { ProductCard } from "@/components/site/ProductCard";
 import { cn, formatRupiah } from "@/lib/format";
-import { fileToOptimizedDataUrl } from "@/lib/images";
+import { fileToOptimizedDataUrl, uploadImageDataUrl } from "@/lib/images";
 import { useStore } from "@/lib/store";
 import type { Product, ProductStatus } from "@/lib/types";
 
@@ -279,15 +279,16 @@ export function ProductForm({ productId }: ProductFormProps) {
           maxDimension: 1400,
           maxLength: 650_000,
         });
-        if (form.mainImage && dataUrl === form.mainImage) {
+        const url = await uploadImageDataUrl(dataUrl);
+        if (form.mainImage && url === form.mainImage) {
           rejected.push(`${file.name}: sama dengan gambar utama.`);
           continue;
         }
-        if (form.previewImages.includes(dataUrl) || accepted.includes(dataUrl)) {
+        if (form.previewImages.includes(url) || accepted.includes(url)) {
           rejected.push(`${file.name}: gambar yang sama sudah ada di galeri.`);
           continue;
         }
-        accepted.push(dataUrl);
+        accepted.push(url);
       } catch (caught) {
         rejected.push(
           `${file.name}: ${caught instanceof Error ? caught.message : "gagal diproses."}`,
