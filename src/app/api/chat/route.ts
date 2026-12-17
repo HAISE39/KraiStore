@@ -46,13 +46,22 @@ function getClientIp(request: NextRequest): string {
 }
 
 function aiConfig():
-  | { ok: true; apiKey: string; baseUrl: string; model: string }
+  | { ok: true; apiKeys: string[]; baseUrl: string; model: string }
   | { ok: false } {
-  const apiKey = process.env.AI_API_KEY || process.env.OPENROUTER_API_KEY;
-  if (!apiKey) return { ok: false };
+  // Bisa satu key atau beberapa key sekaligus. Pisahkan dengan koma atau baris baru
+  // di AI_API_KEYS. Bila satu key kena limit, server mencoba key berikutnya.
+  const apiKeys = [
+    ...new Set(
+      [process.env.AI_API_KEYS, process.env.AI_API_KEY, process.env.OPENROUTER_API_KEY]
+        .flatMap((value) => (value ?? "").split(/[\s,]+/))
+        .map((value) => value.trim())
+        .filter((value) => value.length > 0),
+    ),
+  ];
+  if (apiKeys.length === 0) return { ok: false };
   const baseUrl = (process.env.AI_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, "");
   const model = process.env.AI_MODEL || DEFAULT_MODEL;
-  return { ok: true, apiKey, baseUrl, model };
+  return { ok: true, apiKeys, baseUrl, model };
 }
 
 function parseMessages(input: unknown): HelperMessage[] | null {
@@ -177,65 +186,108 @@ export async function POST(request: NextRequest) {
   const page = /^\/[A-Za-z0-9\-_/?=&%.]{0,120}$/.test(rawPage) ? rawPage : "";
   const systemPrompt = await buildSystemPrompt(page);
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-  try {
-    const response = await fetch(`${config.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${config.apiKey}`,
-        "HTTP-Referer": request.nextUrl.origin,
-        "X-Title": "KraiStore",
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages: [{ role: "system", content: systemPrompt }, ...messages],
-        temperature: 0.4,
-        max_tokens: 700,
-      }),
-      signal: controller.signal,
-    });
+  const deadline = Date.now() + UPSTREAM_TIMEOUT_MS;
+  let lastStatus = 0;
+  let lastAborted = false;
 
-    const payload = (await response.json().catch(() => null)) as UpstreamPayload | null;
-    if (!response.ok) {
-      console.error("Customer Helper upstream error:", response.status, payload?.error);
-      if (response.status === 429) {
+  for (let index = 0; index < config.apiKeys.length; index += 1) {
+    const isLastKey = index === config.apiKeys.length - 1;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      lastAborted = true;
+      break;
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), remaining);
+    try {
+      const response = await fetch(`${config.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${config.apiKeys[index]}`,
+          "HTTP-Referer": request.nextUrl.origin,
+          "X-Title": "KraiStore",
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages: [{ role: "system", content: systemPrompt }, ...messages],
+          temperature: 0.4,
+          max_tokens: 700,
+        }),
+        signal: controller.signal,
+      });
+
+      const payload = (await response.json().catch(() => null)) as UpstreamPayload | null;
+      if (!response.ok) {
+        lastStatus = response.status;
+        console.error(
+          "Customer Helper upstream error (key #" + (index + 1) + "):",
+          response.status,
+          payload?.error,
+        );
+        // Coba key berikutnya bila kena limit, key ditolak, kredit habis, atau error sementara server.
+        const retryWithNextKey =
+          response.status === 429 ||
+          response.status === 401 ||
+          response.status === 402 ||
+          response.status === 403 ||
+          response.status >= 500;
+        if (retryWithNextKey && !isLastKey) continue;
+        if (response.status === 429) {
+          return NextResponse.json(
+            { error: "Asisten toko sedang sibuk. Coba lagi sebentar lagi." },
+            { status: 429 },
+          );
+        }
         return NextResponse.json(
-          { error: "Asisten toko sedang sibuk. Coba lagi sebentar lagi." },
-          { status: 429 },
+          { error: "Asisten toko gagal menjawab. Coba lagi beberapa saat atau hubungi admin lewat WhatsApp." },
+          { status: 502 },
         );
       }
-      return NextResponse.json(
-        { error: "Asisten toko gagal menjawab. Coba lagi beberapa saat atau hubungi admin lewat WhatsApp." },
-        { status: 502 },
-      );
-    }
 
-    const reply = payload?.choices?.[0]?.message?.content;
-    if (typeof reply !== "string" || !reply.trim()) {
-      return NextResponse.json(
-        { error: "Asisten toko tidak memberi jawaban. Coba ulangi pertanyaan." },
-        { status: 502 },
-      );
-    }
+      const reply = payload?.choices?.[0]?.message?.content;
+      if (typeof reply !== "string" || !reply.trim()) {
+        if (!isLastKey) continue;
+        return NextResponse.json(
+          { error: "Asisten toko tidak memberi jawaban. Coba ulangi pertanyaan." },
+          { status: 502 },
+        );
+      }
 
-    return NextResponse.json(
-      { reply: reply.trim() },
-      { headers: { "Cache-Control": "no-store" } },
-    );
-  } catch (error) {
-    const aborted = error instanceof Error && error.name === "AbortError";
-    console.error("Customer Helper request failed:", error);
-    return NextResponse.json(
-      {
-        error: aborted
-          ? "Balasan terlalu lama. Coba lagi."
-          : "Asisten toko tidak dapat dihubungi. Periksa koneksi lalu coba lagi.",
-      },
-      { status: aborted ? 504 : 502 },
-    );
-  } finally {
-    clearTimeout(timeout);
+      return NextResponse.json(
+        { reply: reply.trim() },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    } catch (error) {
+      const aborted = error instanceof Error && error.name === "AbortError";
+      if (aborted) {
+        lastAborted = true;
+        console.error("Customer Helper request timeout:", error);
+        break;
+      }
+      lastStatus = lastStatus || 502;
+      console.error("Customer Helper request failed (key #" + (index + 1) + "):", error);
+      if (!isLastKey) continue;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
+
+  if (lastAborted) {
+    return NextResponse.json({ error: "Balasan terlalu lama. Coba lagi." }, { status: 504 });
+  }
+  if (lastStatus === 429) {
+    return NextResponse.json(
+      { error: "Asisten toko sedang sibuk. Coba lagi sebentar lagi." },
+      { status: 429 },
+    );
+  }
+  return NextResponse.json(
+    {
+      error: lastStatus
+        ? "Asisten toko gagal menjawab. Coba lagi beberapa saat atau hubungi admin lewat WhatsApp."
+        : "Asisten toko tidak dapat dihubungi. Periksa koneksi lalu coba lagi.",
+    },
+    { status: 502 },
+  );
 }
