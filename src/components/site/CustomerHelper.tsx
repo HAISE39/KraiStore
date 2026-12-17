@@ -2,12 +2,13 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Bot, LoaderCircle, MessageCircle, Send, Trash2, TriangleAlert, X } from "lucide-react";
+import { Headset, LoaderCircle, MessageCircle, Send, Trash2, TriangleAlert, X } from "lucide-react";
 import { cn } from "@/lib/format";
 import {
   HELPER_HISTORY_KEY,
   HELPER_MAX_HISTORY,
   HELPER_MAX_MESSAGE_LENGTH,
+  HELPER_PROFILE,
   type HelperMessage,
 } from "@/lib/helper";
 
@@ -131,13 +132,13 @@ export function CustomerHelper() {
         setError(
           typeof payload?.error === "string"
             ? payload.error
-            : "Customer Helper gagal menjawab. Coba lagi beberapa saat.",
+            : "Asisten toko gagal menjawab. Coba lagi beberapa saat.",
         );
         return;
       }
       setEntries((current) => [...current, makeEntry("assistant", payload.reply as string)]);
     } catch {
-      setError("Customer Helper tidak dapat dihubungi. Periksa koneksi lalu coba lagi.");
+      setError("Asisten toko tidak dapat dihubungi. Periksa koneksi lalu coba lagi.");
     } finally {
       setSending(false);
     }
@@ -158,7 +159,7 @@ export function CustomerHelper() {
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        aria-label={open ? "Tutup Customer Helper" : "Buka Customer Helper"}
+        aria-label={open ? `Tutup ${HELPER_PROFILE.name}` : `Buka ${HELPER_PROFILE.name}`}
         aria-expanded={open}
         className={cn(
           "fixed bottom-5 right-5 z-[60] flex h-14 items-center gap-2.5 rounded-full border border-white/15 bg-brand px-4 font-display text-sm font-semibold text-white shadow-glow transition-all hover:brightness-110 sm:bottom-7 sm:right-7",
@@ -173,17 +174,21 @@ export function CustomerHelper() {
         <div
           role="dialog"
           aria-modal="false"
-          aria-label="Customer Helper"
+          aria-label={HELPER_PROFILE.name}
           className="fixed inset-x-3 bottom-3 z-[80] flex max-h-[78vh] flex-col overflow-hidden rounded-3xl border border-white/10 bg-[#0A0714] shadow-2xl sm:inset-x-auto sm:bottom-7 sm:right-7 sm:h-[560px] sm:max-h-[80vh] sm:w-[380px]"
         >
           <div className="flex items-center justify-between gap-3 border-b border-white/[0.07] bg-white/[0.03] px-4 py-3.5">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-brand/15 text-brand">
-                <Bot size={18} />
+              <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-brand/30 bg-brand/15 font-display text-sm font-bold text-brand">
+                KK
+                <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#0A0714] bg-emerald-400" />
               </span>
               <div className="min-w-0">
-                <p className="font-display text-sm font-semibold text-white">Customer Helper</p>
-                <p className="truncate text-[11px] text-white/40">Dijawab oleh AI · Bahasa Indonesia</p>
+                <p className="truncate font-display text-sm font-semibold text-white">{HELPER_PROFILE.name}</p>
+                <p className="flex items-center gap-1.5 truncate text-[11px] text-white/45">
+                  <Headset size={12} className="shrink-0 text-brand" />
+                  {HELPER_PROFILE.role} · {HELPER_PROFILE.status}
+                </p>
               </div>
             </div>
             <div className="flex items-center gap-1">
@@ -201,7 +206,7 @@ export function CustomerHelper() {
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                aria-label="Tutup Customer Helper"
+                                  aria-label={`Tutup ${HELPER_PROFILE.name}`}
                 className="flex h-9 w-9 items-center justify-center rounded-full text-white/60 transition hover:bg-white/[0.08] hover:text-white"
               >
                 <X size={17} />
@@ -213,7 +218,7 @@ export function CustomerHelper() {
             {entries.length === 0 ? (
               <div className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-4">
                 <p className="text-sm leading-relaxed text-white/70">
-                  Halo! Saya Customer Helper KraiStore. Tanyakan produk, harga, cara pesan, atau cara redeem kode.
+                  {HELPER_PROFILE.greeting}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   {QUICK_QUESTIONS.map((question) => (
@@ -288,7 +293,7 @@ export function CustomerHelper() {
               rows={1}
               maxLength={HELPER_MAX_MESSAGE_LENGTH}
               placeholder="Tulis pertanyaan Anda..."
-              aria-label="Pesan untuk Customer Helper"
+              aria-label={`Pesan untuk ${HELPER_PROFILE.name}`}
               className="input-base max-h-28 min-h-[44px] flex-1 resize-none py-2.5 text-sm"
               disabled={sending}
             />
