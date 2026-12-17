@@ -9,6 +9,7 @@ const NAV_LINKS = [
   { href: "/", label: "Beranda" },
   { href: "/katalog", label: "Katalog" },
   { href: "/kategori", label: "Kategori" },
+  { href: "/redeem", label: "Redeem" },
   { href: "/tentang", label: "Tentang" },
 ];
 

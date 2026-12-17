@@ -12,6 +12,7 @@ import {
   Menu,
   Package,
   Settings,
+  Ticket,
   TriangleAlert,
   X,
 } from "lucide-react";
@@ -39,6 +40,13 @@ const NAV_ITEMS = [
     label: "Manage Products",
     caption: "Produk & galeri",
     icon: Package,
+    exact: false,
+  },
+  {
+    href: "/admin/redeem",
+    label: "Redeem Code",
+    caption: "Kode klaim pembeli",
+    icon: Ticket,
     exact: false,
   },
   {

@@ -90,6 +90,17 @@ Semua perubahan dari admin panel disimpan ke Supabase dan terlihat oleh semua pe
 
 Saat pertama dibuka, data contoh bawaan ditampilkan sampai admin menyimpan perubahan pertama. Data lama di `localStorage` browser admin dipindahkan otomatis ke database sekali saat admin membuka halaman admin setelah update ini.
 
+## Redeem Code
+
+Pembeli dapat mengklaim hasil pembelian lewat halaman publik `/redeem`:
+
+- Admin membuat kode redeem di `/admin/redeem` (kode custom atau acak), memilih produk, mengisi link unduhan, dan mengatur batas klaim.
+- Pembeli memasukkan kode dan User ID. Bila berhasil, sistem membuat ID pembelian (`PUR-000001`), nomor resi (`RCP-000001`), dan menampilkan produk beserta link unduhan.
+- Admin melihat riwayat pembelian valid, jumlah pembelian per User ID, dan produk yang dibeli.
+- Data disimpan di tabel `redeem_codes` dan `redeem_claims`. Klaim diproses lewat fungsi database `claim_redeem_code` agar batas klaim aman dari klaim bersamaan.
+
+Jika database sudah pernah dibuat sebelumnya, jalankan ulang seluruh isi `supabase/schema.sql` di Supabase SQL Editor untuk menambahkan tabel dan fungsi redeem.
+
 ## Struktur Proyek
 
 - `src/app/` — route halaman publik, admin, dan API autentikasi
