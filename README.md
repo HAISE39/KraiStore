@@ -34,6 +34,9 @@ Toko digital gaming premium dengan katalog berbasis kategori, halaman detail ber
    | `NEXT_PUBLIC_SUPABASE_URL` | URL project Supabase. |
    | `SUPABASE_SERVICE_ROLE_KEY` | Service role key Supabase. Hanya untuk server, jangan pakai awalan `NEXT_PUBLIC`. |
    | `SUPABASE_STORAGE_BUCKET` | Opsional. Nama bucket gambar, default `kraistore`. |
+   | `AI_API_KEY` | Opsional. API key penyedia AI kompatibel OpenAI untuk Customer Helper, mis. Groq. |
+   | `AI_BASE_URL` | Opsional. Default `https://api.groq.com/openai/v1`. |
+   | `AI_MODEL` | Opsional. Default `llama-3.3-70b-versatile`. |
 
 3. Siapkan database Supabase:
 
@@ -100,6 +103,15 @@ Pembeli dapat mengklaim hasil pembelian lewat halaman publik `/redeem`:
 - Data disimpan di tabel `redeem_codes` dan `redeem_claims`. Klaim diproses lewat fungsi database `claim_redeem_code` agar batas klaim aman dari klaim bersamaan.
 
 Jika database sudah pernah dibuat sebelumnya, jalankan ulang seluruh isi `supabase/schema.sql` di Supabase SQL Editor untuk menambahkan tabel dan fungsi redeem.
+
+## Customer Helper (AI)
+
+Widget chat mengambang tampil di semua halaman publik (tidak tampil di `/admin`). AI menjawab berdasarkan data toko terbaru dari Supabase: daftar produk aktif, kategori, harga, cara pesan lewat WhatsApp, dan cara redeem.
+
+- Endpoint: `POST /api/chat` dengan body `{ messages, page }`. Batas 20 pesan per 5 menit per IP.
+- Penyedia default: Groq (OpenAI-compatible). Isi `AI_API_KEY` di environment server. Opsional: `AI_BASE_URL` dan `AI_MODEL` untuk memakai OpenRouter, OpenAI, atau penyedia lain yang kompatibel.
+- Riwayat chat disimpan di browser pembeli (`localStorage`), bukan di server.
+- Bila `AI_API_KEY` kosong, widget menampilkan pesan bahwa Customer Helper belum aktif.
 
 ## Struktur Proyek
 

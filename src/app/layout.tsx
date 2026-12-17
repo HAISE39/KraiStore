@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Manrope, Sora } from "next/font/google";
 import "./globals.css";
 import { StoreProvider } from "@/lib/store";
+import { CustomerHelper } from "@/components/site/CustomerHelper";
 
 const sora = Sora({
   subsets: ["latin"],
@@ -36,7 +37,10 @@ export default function RootLayout({
   return (
     <html lang="id" className={`${sora.variable} ${manrope.variable}`}>
       <body>
-        <StoreProvider>{children}</StoreProvider>
+        <StoreProvider>
+          {children}
+          <CustomerHelper />
+        </StoreProvider>
       </body>
     </html>
   );
