@@ -66,6 +66,26 @@ export function normalizeDownloadUrl(value: string): string {
   return value.trim();
 }
 
+// Link Dropbox www.dropbox.com membuka halaman Dropbox yang memicu aplikasi Dropbox di HP.
+// Host dl.dropboxusercontent.com langsung mengirim file dengan header unduhan.
+export function toDirectDownloadUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return value;
+    const host = url.hostname.toLowerCase();
+    const isDropbox =
+      host === "dropbox.com" || host === "www.dropbox.com" || host === "m.dropbox.com";
+    if (!isDropbox) return value;
+    if (!/^\/(scl\/fi|s)\//.test(url.pathname)) return value;
+    url.hostname = "dl.dropboxusercontent.com";
+    url.searchParams.set("dl", "1");
+    url.searchParams.delete("raw");
+    return url.toString();
+  } catch {
+    return value;
+  }
+}
+
 export function isValidDownloadUrl(value: string): boolean {
   if (!value) return false;
   try {

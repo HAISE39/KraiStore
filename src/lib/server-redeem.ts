@@ -10,6 +10,7 @@ import {
   normalizeDownloadUrl,
   normalizeRedeemCode,
   normalizeUserId,
+  toDirectDownloadUrl,
   type RedeemAdminData,
   type RedeemBuyer,
   type RedeemCode,
@@ -64,7 +65,7 @@ function mapCode(row: CodeRow): RedeemCode {
     code: row.code,
     productId: row.product_id,
     productName: row.product_name ?? "",
-    downloadUrl: row.download_url,
+    downloadUrl: toDirectDownloadUrl(row.download_url),
     maxClaims: Number(row.max_claims) || 0,
     claimCount: Number(row.claim_count) || 0,
     createdAt: Number(row.created_at) || 0,
@@ -81,7 +82,7 @@ function mapClaim(row: ClaimRow): RedeemPurchase {
     productId: row.product_id,
     productName: row.product_name ?? "",
     userId: row.user_id,
-    downloadUrl: row.download_url,
+    downloadUrl: toDirectDownloadUrl(row.download_url),
     createdAt: Number(row.created_at) || 0,
   };
 }
