@@ -11,8 +11,8 @@ import { WHATSAPP_NUMBER } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 
-const DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
-const DEFAULT_MODEL = "llama-3.3-70b-versatile";
+const DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
+const DEFAULT_MODEL = "openai/gpt-4o-mini";
 const UPSTREAM_TIMEOUT_MS = 25_000;
 const RATE_LIMIT_MAX = 20;
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
@@ -47,7 +47,7 @@ function getClientIp(request: NextRequest): string {
 function aiConfig():
   | { ok: true; apiKey: string; baseUrl: string; model: string }
   | { ok: false } {
-  const apiKey = process.env.AI_API_KEY || process.env.GROQ_API_KEY;
+  const apiKey = process.env.AI_API_KEY || process.env.OPENROUTER_API_KEY;
   if (!apiKey) return { ok: false };
   const baseUrl = (process.env.AI_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, "");
   const model = process.env.AI_MODEL || DEFAULT_MODEL;
@@ -183,6 +183,8 @@ export async function POST(request: NextRequest) {
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${config.apiKey}`,
+        "HTTP-Referer": request.nextUrl.origin,
+        "X-Title": "KraiStore",
       },
       body: JSON.stringify({
         model: config.model,
