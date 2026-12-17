@@ -204,6 +204,18 @@ export async function POST(request: NextRequest) {
           { status: 429 },
         );
       }
+      if (response.status === 401 || response.status === 403) {
+        return NextResponse.json(
+          { error: "API key AI ditolak. Admin perlu memeriksa AI_API_KEY di server." },
+          { status: 502 },
+        );
+      }
+      if (response.status === 400 || response.status === 404) {
+        return NextResponse.json(
+          { error: "Model AI tidak tersedia atau ditolak OpenRouter. Admin perlu memeriksa AI_MODEL, API key, dan izin privasi model gratis." },
+          { status: 502 },
+        );
+      }
       return NextResponse.json(
         { error: "Customer Helper gagal menjawab. Coba lagi beberapa saat." },
         { status: 502 },
