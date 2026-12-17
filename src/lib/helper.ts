@@ -8,6 +8,8 @@ export interface HelperMessage {
 export const HELPER_MAX_HISTORY = 10;
 export const HELPER_MAX_MESSAGE_LENGTH = 2000;
 export const HELPER_HISTORY_KEY = "krai-helper-chat-v1";
+export const HELPER_COOLDOWN_MS = 30_000;
+export const HELPER_COOLDOWN_KEY = "krai-helper-cooldown-v1";
 
 export const HELPER_PROFILE = {
   name: "Kak Krai",

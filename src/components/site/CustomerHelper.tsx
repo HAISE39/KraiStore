@@ -2,10 +2,12 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Headset, LoaderCircle, MessageCircle, Send, Trash2, TriangleAlert, X } from "lucide-react";
+import { Headset, LoaderCircle, MessageCircle, Send, Timer, Trash2, TriangleAlert, X } from "lucide-react";
 import { cn } from "@/lib/format";
 import { HelperMessageText } from "@/components/site/HelperMessageText";
 import {
+  HELPER_COOLDOWN_KEY,
+  HELPER_COOLDOWN_MS,
   HELPER_HISTORY_KEY,
   HELPER_MAX_HISTORY,
   HELPER_MAX_MESSAGE_LENGTH,
@@ -58,15 +60,42 @@ export function CustomerHelper() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const hidden = pathname.startsWith("/admin");
+  const remainingSeconds = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
+  const coolingDown = remainingSeconds > 0;
 
   useEffect(() => {
     if (hidden) return;
     setEntries(readHistory());
+    try {
+      const saved = Number(window.localStorage.getItem(HELPER_COOLDOWN_KEY) ?? 0);
+      if (Number.isFinite(saved) && saved > Date.now()) setCooldownUntil(saved);
+    } catch {
+      // Penyimpanan browser tidak tersedia; jeda tetap berjalan di memori.
+    }
   }, [hidden]);
+
+  useEffect(() => {
+    if (!coolingDown) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, [coolingDown]);
+
+  function startCooldown(ms: number) {
+    const until = Date.now() + ms;
+    setNow(Date.now());
+    setCooldownUntil(until);
+    try {
+      window.localStorage.setItem(HELPER_COOLDOWN_KEY, String(until));
+    } catch {
+      // Penyimpanan browser tidak tersedia; jeda tetap berjalan di memori.
+    }
+  }
 
   useEffect(() => {
     if (hidden) return;
@@ -105,7 +134,9 @@ export function CustomerHelper() {
 
   async function sendMessage(text: string) {
     const content = text.trim().slice(0, HELPER_MAX_MESSAGE_LENGTH);
-    if (!content || sending) return;
+    if (!content || sending || coolingDown) return;
+
+    startCooldown(HELPER_COOLDOWN_MS);
 
     const userEntry = makeEntry("user", content);
     const nextEntries = [...entries, userEntry];
@@ -127,9 +158,12 @@ export function CustomerHelper() {
         }),
       });
       const payload = (await response.json().catch(() => null)) as
-        | { reply?: unknown; error?: unknown }
+        | { reply?: unknown; error?: unknown; retryAfter?: unknown }
         | null;
       if (!response.ok || typeof payload?.reply !== "string") {
+        if (response.status === 429 && typeof payload?.retryAfter === "number" && payload.retryAfter > 0) {
+          startCooldown(payload.retryAfter * 1000);
+        }
         setError(
           typeof payload?.error === "string"
             ? payload.error
@@ -227,7 +261,8 @@ export function CustomerHelper() {
                       key={question}
                       type="button"
                       onClick={() => void sendMessage(question)}
-                      className="rounded-full border border-brand/30 bg-brand/10 px-3 py-1.5 text-left text-[11px] text-white/75 transition hover:border-brand/60 hover:bg-brand/20 hover:text-white"
+                      disabled={sending || coolingDown}
+                      className="rounded-full border border-brand/30 bg-brand/10 px-3 py-1.5 text-left text-[11px] text-white/75 transition hover:border-brand/60 hover:bg-brand/20 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {question}
                     </button>
@@ -281,10 +316,14 @@ export function CustomerHelper() {
             ) : null}
           </div>
 
-          <form
-            onSubmit={handleSubmit}
-            className="flex items-end gap-2 border-t border-white/[0.07] bg-white/[0.02] p-3"
-          >
+          <div className="border-t border-white/[0.07] bg-white/[0.02] p-3">
+            {coolingDown ? (
+              <p className="mb-2 flex items-center justify-center gap-1.5 text-[11px] text-white/45">
+                <Timer size={12} className="shrink-0 text-brand" />
+                Bisa bertanya lagi dalam {remainingSeconds} detik
+              </p>
+            ) : null}
+            <form onSubmit={handleSubmit} className="flex items-end gap-2">
             <textarea
               ref={inputRef}
               value={input}
@@ -297,14 +336,14 @@ export function CustomerHelper() {
               }}
               rows={1}
               maxLength={HELPER_MAX_MESSAGE_LENGTH}
-              placeholder="Tulis pertanyaan Anda..."
+              placeholder={coolingDown ? `Tunggu ${remainingSeconds} detik...` : "Tulis pertanyaan Anda..."}
               aria-label={`Pesan untuk ${HELPER_PROFILE.name}`}
               className="input-base max-h-28 min-h-[44px] flex-1 resize-none py-2.5 text-sm"
-              disabled={sending}
+              disabled={sending || coolingDown}
             />
             <button
               type="submit"
-              disabled={sending || !input.trim()}
+              disabled={sending || coolingDown || !input.trim()}
               aria-label="Kirim pesan"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -314,7 +353,8 @@ export function CustomerHelper() {
                 <Send size={16} />
               )}
             </button>
-          </form>
+            </form>
+          </div>
         </div>
       ) : null}
     </>

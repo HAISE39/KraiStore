@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { formatRupiah } from "@/lib/format";
 import {
+  HELPER_COOLDOWN_MS,
   HELPER_MAX_HISTORY,
   HELPER_MAX_MESSAGE_LENGTH,
   HELPER_PROFILE,
@@ -37,6 +38,22 @@ function checkRateLimit(key: string): boolean {
   if (bucket.count >= RATE_LIMIT_MAX) return false;
   bucket.count += 1;
   return true;
+}
+
+// Jeda 30 detik per pengunjung supaya tidak ada pertanyaan beruntun yang memicu error.
+const cooldownUntil = new Map<string, number>();
+
+function checkCooldown(key: string): number {
+  const now = Date.now();
+  const until = cooldownUntil.get(key) ?? 0;
+  if (until > now) return Math.ceil((until - now) / 1000);
+  if (cooldownUntil.size > 5000) {
+    for (const [entryKey, value] of cooldownUntil) {
+      if (value <= now) cooldownUntil.delete(entryKey);
+    }
+  }
+  cooldownUntil.set(key, now + HELPER_COOLDOWN_MS);
+  return 0;
 }
 
 function getClientIp(request: NextRequest): string {
@@ -185,6 +202,15 @@ export async function POST(request: NextRequest) {
   if (!messages) {
     return NextResponse.json({ error: "Pesan tidak valid." }, { status: 400 });
   }
+
+  const waitSeconds = checkCooldown(ip);
+  if (waitSeconds > 0) {
+    return NextResponse.json(
+      { error: `Tunggu ${waitSeconds} detik sebelum bertanya lagi.`, retryAfter: waitSeconds },
+      { status: 429, headers: { "Retry-After": String(waitSeconds) } },
+    );
+  }
+
   const rawPage = typeof raw.page === "string" ? raw.page.trim() : "";
   const page = /^\/[A-Za-z0-9\-_/?=&%.]{0,120}$/.test(rawPage) ? rawPage : "";
   const systemPrompt = await buildSystemPrompt(page);
