@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Headset, LoaderCircle, MessageCircle, Send, Trash2, TriangleAlert, X } from "lucide-react";
 import { cn } from "@/lib/format";
+import { HelperMessageText } from "@/components/site/HelperMessageText";
 import {
   HELPER_HISTORY_KEY,
   HELPER_MAX_HISTORY,
@@ -243,16 +244,20 @@ export function CustomerHelper() {
                   entry.role === "user" ? "justify-end" : "justify-start",
                 )}
               >
-                <p
+                <div
                   className={cn(
-                    "max-w-[85%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed",
+                    "max-w-[85%] break-words rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed",
                     entry.role === "user"
-                      ? "bg-brand text-white"
+                      ? "whitespace-pre-wrap bg-brand text-white"
                       : "border border-white/[0.07] bg-white/[0.035] text-white/75",
                   )}
                 >
-                  {entry.content}
-                </p>
+                  {entry.role === "user" ? (
+                    entry.content
+                  ) : (
+                    <HelperMessageText content={entry.content} />
+                  )}
+                </div>
               </div>
             ))}
 
